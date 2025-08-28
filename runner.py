@@ -53,6 +53,7 @@ class Runner:
         # Track previous round actions for all-in detection
         self.previous_round_action = None
         self.current_round_number = 0
+        self.previous_round: Optional[RoundStateClient] = None
 
     @staticmethod
     def _setup_logger():
@@ -235,6 +236,23 @@ class Runner:
         try:
             action, amount = self.bot.get_action(self.current_round, self.player_money)
             self.logger.info(f"Bot action: {action.name}, amount: {amount}")
+
+            
+            # edge case: if all players are all-in and current bet is 0, 
+            # we're in a new round and should only allow CHECK
+            all_in_or_fold_only = ["All In", "Fold"]
+            all_in_or_fold_prev = True
+            for id, player_action in self.previous_round.player_actions.items():
+                if str(self.player_id) == str(id):
+                    continue
+                if player_action not in all_in_or_fold_only:
+                    all_in_or_fold_prev = False
+                    break
+
+            if all_in_or_fold_prev and self.current_round.current_bet == 0:
+                self.logger.info("Edge case: all players are all-in or fold in previous round. Converting to CHECK")
+                action = PokerAction.CHECK
+                amount = 0
             
             ok = self._validate_action(action.value, amount)
             if not ok:
@@ -304,6 +322,7 @@ class Runner:
         if self.bot and self.current_round:
             self.bot.on_end_round(self.current_round, self.player_money)
         self.logger.info("Round ended")
+        self.previous_round = self.current_round
 
     def _handle_game_end(self, message: Any) -> None:
         """Handle game end message."""
